@@ -30,11 +30,17 @@ public class StepConditionPanel extends JPanel {
     private final JLabel msLabel;
     private final JLabel thenLabel;
     private final JLabel elseLabel;
+    // Clauses wrap as units, so a label never ends a line with its control on the next one.
+    private final JPanel elseClause;
+    private final JPanel retryClause;
+
+    /** Gap between clauses; wider than the gap inside one so the groups read as separate. */
+    private static final int CLAUSE_GAP = 12;
 
     private boolean updating = false;
 
     public StepConditionPanel(Step step) {
-        super(new WrapLayout(FlowLayout.LEFT, 4, 2));
+        super(new WrapLayout(FlowLayout.LEFT, CLAUSE_GAP, 2));
         this.step = step;
         setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, Themes.lineColor(this)),
@@ -48,7 +54,7 @@ public class StepConditionPanel extends JPanel {
         typeCombo = new JComboBox<>(StepCondition.ConditionType.values());
         typeCombo.setSelectedItem(cond.getType());
 
-        patternField = new JTextField(cond.getPattern(), 20);
+        patternField = new JTextField(cond.getPattern(), 16);
 
         matchModeCombo = new JComboBox<>(StepCondition.MatchMode.values());
         matchModeCombo.setSelectedItem(cond.getMatchMode());
@@ -103,29 +109,20 @@ public class StepConditionPanel extends JPanel {
         elseActionCombo.addActionListener(e -> applyAndUpdate.run());
         elseGotoCombo.addActionListener(e -> applyAndUpdate.run());
 
-        JLabel header = new JLabel("Condition: ");
+        JLabel header = new JLabel("Condition:");
         header.setFont(header.getFont().deriveFont(Font.BOLD));
-        add(header);
-        add(new JLabel("If"));
-        add(typeCombo);
-        add(matchModeCombo);
-        add(patternField);
+        add(clause(header, new JLabel("If"), typeCombo));
+        add(clause(matchModeCombo, patternField));
         thenLabel = new JLabel("Then");
-        add(thenLabel);
-        add(actionCombo);
-        add(gotoCombo);
-        elseLabel = new JLabel(", else");
-        add(elseLabel);
-        add(elseActionCombo);
-        add(elseGotoCombo);
-        retryLabel = new JLabel(", retry");
-        add(retryLabel);
-        add(retrySpinner);
-        delayLabel = new JLabel("every");
-        add(delayLabel);
-        add(delaySpinner);
+        add(clause(thenLabel, actionCombo, gotoCombo));
+        elseLabel = new JLabel("Else");
+        elseClause = clause(elseLabel, elseActionCombo, elseGotoCombo);
+        add(elseClause);
+        retryLabel = new JLabel("Retry");
+        delayLabel = new JLabel("times, every");
         msLabel = new JLabel("ms");
-        add(msLabel);
+        retryClause = clause(retryLabel, retrySpinner, delayLabel, delaySpinner, msLabel);
+        add(retryClause);
 
         validationHint = new JLabel("  (validation step - action ignored)");
         validationHint.setFont(validationHint.getFont().deriveFont(Font.ITALIC));
@@ -139,6 +136,14 @@ public class StepConditionPanel extends JPanel {
         updateValidationStepState();
     }
 
+
+    /** A row of related controls that the outer WrapLayout moves to a new line as one piece. */
+    private static JPanel clause(Component... parts) {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        p.setOpaque(false);
+        for (Component c : parts) p.add(c);
+        return p;
+    }
 
     private boolean isValidationStep() {
         if (step.getSequence() == null) return false;
@@ -191,14 +196,14 @@ public class StepConditionPanel extends JPanel {
         patternField.setVisible(!isAlways);
         matchModeCombo.setVisible(!isAlways);
 
-        retryLabel.setVisible(!isAlways);
-        retrySpinner.setVisible(!isAlways);
+        retryClause.setVisible(!isAlways);
 
         boolean showGoto = actionCombo.getSelectedItem() == ConditionFailAction.GOTO_STEP;
         gotoCombo.setVisible(showGoto);
 
         int retries = (int) retrySpinner.getValue();
         boolean showDelay = !isAlways && retries > 0;
+        // "Retry 0" reads as a complete phrase; "Retry 3 times, every 500 ms" once retries are set.
         delayLabel.setVisible(showDelay);
         delaySpinner.setVisible(showDelay);
         msLabel.setVisible(showDelay);
@@ -206,8 +211,7 @@ public class StepConditionPanel extends JPanel {
         thenLabel.setText(isAlways ? "→" : "Then");
 
         boolean showElse = !isAlways;
-        elseLabel.setVisible(showElse);
-        elseActionCombo.setVisible(showElse);
+        elseClause.setVisible(showElse);
         boolean showElseGoto = showElse && elseActionCombo.getSelectedItem() == ConditionFailAction.GOTO_STEP;
         elseGotoCombo.setVisible(showElseGoto);
 

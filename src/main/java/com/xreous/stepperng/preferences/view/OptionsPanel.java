@@ -223,7 +223,9 @@ public class OptionsPanel extends JPanel implements SettingsPanel {
                     } catch (IOException ex) {
                         JOptionPane.showMessageDialog(OptionsPanel.this, "Unable to write file: " + ex.getMessage(),
                                 "Export Failed", JOptionPane.ERROR_MESSAGE);
+                        return;
                     }
+                    com.xreous.stepperng.util.DuplicateNameWarning.warnImportSummary(OptionsPanel.this);
                 }
             }
         }));
@@ -239,6 +241,7 @@ public class OptionsPanel extends JPanel implements SettingsPanel {
                 sp.setPreferredSize(new Dimension(500, 600));
                 sp.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_ALWAYS);
                 JOptionPane.showMessageDialog(OptionsPanel.this, sp, "Exported Data", JOptionPane.PLAIN_MESSAGE);
+                com.xreous.stepperng.util.DuplicateNameWarning.warnImportSummary(OptionsPanel.this);
             }
         }));
         exportButton.addActionListener(e -> exportMenu.show(exportButton, 0, exportButton.getHeight()));

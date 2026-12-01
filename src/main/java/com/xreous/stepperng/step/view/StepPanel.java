@@ -39,6 +39,13 @@ public class StepPanel extends JPanel implements StepVariableListener {
     private final JSplitPane editorSplit;
     private final JSplitPane varsSplit;
     private final JSplitPane rightSplit;
+    private final VariablePanel preExecVariablePanel;
+    private final VariablePanel postExecVariablePanel;
+
+    /** Rows the variables pane always has room for, even when both tables are empty. */
+    private static final int MIN_VISIBLE_ROWS = 3;
+    /** Automatic sizing never gives the variables pane more than this share of the height. */
+    private static final double MAX_AUTO_VARS_SHARE = 0.6;
 
     public StepPanel(Step step, Consumer<StepPanel> onSubsequentRefresh){
         this(step, onSubsequentRefresh, null);
@@ -95,8 +102,8 @@ public class StepPanel extends JPanel implements StepVariableListener {
         primeRatio(editorSplit, 0.5);
         SplitPaneDoubleClick.install(editorSplit, () -> this.dividerSync.accept(SplitKind.EDITOR));
 
-        VariablePanel preExecVariablePanel  = new PreExecVariablePanel(step.getVariableManager(), step);
-        VariablePanel postExecVariablePanel = new PostExecVariablePanel(step.getVariableManager(), step, responseEditor);
+        this.preExecVariablePanel  = new PreExecVariablePanel(step.getVariableManager(), step);
+        this.postExecVariablePanel = new PostExecVariablePanel(step.getVariableManager(), step, responseEditor);
         JSplitPane varsSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
                 wrapTitled("Pre-execution variables",  preExecVariablePanel),
                 wrapTitled("Post-execution variables", postExecVariablePanel));
@@ -112,12 +119,13 @@ public class StepPanel extends JPanel implements StepVariableListener {
         rightSplit.setContinuousLayout(true);
         rightSplit.setBorder(null);
         this.rightSplit = rightSplit;
-        primeVarsHeight(rightSplit, step);
+        primeVarsHeight();
         SplitPaneDoubleClick.install(rightSplit, () -> this.dividerSync.accept(SplitKind.RIGHT));
 
+        // Only grow on add, so a pane the operator dragged taller is never shrunk; removal leaves it alone.
         this.variableListener = new StepVariableListener() {
-            @Override public void onVariableAdded(StepVariable variable)   { SwingUtilities.invokeLater(() -> reflowVarsHeight()); }
-            @Override public void onVariableRemoved(StepVariable variable) { SwingUtilities.invokeLater(() -> reflowVarsHeight()); }
+            @Override public void onVariableAdded(StepVariable variable)   { SwingUtilities.invokeLater(() -> growVarsToFit()); }
+            @Override public void onVariableRemoved(StepVariable variable) {}
             @Override public void onVariableChange(StepVariable variable)  {}
         };
         step.getVariableManager().addVariableListener(this.variableListener);
@@ -152,44 +160,64 @@ public class StepPanel extends JPanel implements StepVariableListener {
         });
     }
 
-    private static void primeVarsHeight(JSplitPane rightSplit, Step step) {
+    private void primeVarsHeight() {
         rightSplit.addComponentListener(new ComponentAdapter() {
             boolean done = false;
             @Override public void componentResized(ComponentEvent e) {
                 if (done || rightSplit.getHeight() <= 0) return;
                 done = true;
-                SwingUtilities.invokeLater(() -> applyVarsHeight(rightSplit, step));
+                SwingUtilities.invokeLater(() -> setVarsHeight(Math.min(varsHeightFor(rowsWanted()), maxAutoVarsHeight())));
             }
         });
     }
 
-    private static void applyVarsHeight(JSplitPane rightSplit, Step step) {
+    private int rowsWanted() {
+        int pre  = step.getVariableManager().getPreExecutionVariables().size();
+        int post = step.getVariableManager().getPostExecutionVariables().size();
+        return Math.max(MIN_VISIBLE_ROWS, Math.max(pre, post));
+    }
+
+    /**
+     * Height the variables pane needs to show {@code rows} rows in both tables, measured from the
+     * live components (titled borders, table header, button row, row height) so it holds at any
+     * font size or look and feel.
+     */
+    private int varsHeightFor(int rows) {
+        for (VariablePanel p : new VariablePanel[]{preExecVariablePanel, postExecVariablePanel}) {
+            JTable t = p.variableTable;
+            Dimension d = t.getPreferredScrollableViewportSize();
+            t.setPreferredScrollableViewportSize(new Dimension(d.width, rows * t.getRowHeight()));
+            p.revalidate();
+        }
+        return varsSplit.getPreferredSize().height;
+    }
+
+    private int currentVarsHeight() {
+        return rightSplit.getHeight() - rightSplit.getDividerLocation() - rightSplit.getDividerSize();
+    }
+
+    private int maxAutoVarsHeight() {
+        return (int) (rightSplit.getHeight() * MAX_AUTO_VARS_SHARE);
+    }
+
+    private void setVarsHeight(int varsHeight) {
         int h = rightSplit.getHeight();
         if (h <= 0) return;
-        int preCount  = step.getVariableManager().getPreExecutionVariables().size();
-        int postCount = step.getVariableManager().getPostExecutionVariables().size();
-        int rows = Math.max(3, Math.max(preCount, postCount));
-        int needed = rows * 24 + 140;
-        int varsTarget = Math.min((int) (h * 0.66), Math.max(180, needed));
-        rightSplit.setDividerLocation(Math.max(0, h - varsTarget));
+        rightSplit.setDividerLocation(Math.max(0, h - varsHeight - rightSplit.getDividerSize()));
     }
 
-    private void reflowVarsHeight() {
-        if (rightSplit == null || rightSplit.getHeight() <= 0) return;
-        applyVarsHeight(rightSplit, step);
+    /** After a variable is added: make room for every row, up to the auto-size cap. Never shrinks. */
+    private void growVarsToFit() {
+        if (rightSplit.getHeight() <= 0) return;
+        int target = Math.min(varsHeightFor(rowsWanted()), maxAutoVarsHeight());
+        if (currentVarsHeight() < target) setVarsHeight(target);
     }
 
-    /** Grow the bottom (variables) pane to display every pre/post row, leaving editors a 100px floor. */
+    /** Double-click on the divider: fit every pre/post row, leaving the editors a 100px floor. */
     private void fitVariablesShowAll() {
-        if (rightSplit == null) return;
         int h = rightSplit.getHeight();
         if (h <= 0) return;
-        int preCount  = step.getVariableManager().getPreExecutionVariables().size();
-        int postCount = step.getVariableManager().getPostExecutionVariables().size();
-        int rows = Math.max(3, Math.max(preCount, postCount));
-        int needed = rows * 24 + 140;
-        int varsTarget = Math.max(180, Math.min(needed, h - 100));
-        rightSplit.setDividerLocation(Math.max(0, h - varsTarget));
+        setVarsHeight(Math.max(varsHeightFor(MIN_VISIBLE_ROWS), Math.min(varsHeightFor(rowsWanted()), h - 100)));
     }
 
     /** Apply a divider reset for one split kind; invoked by the host across every step panel. */

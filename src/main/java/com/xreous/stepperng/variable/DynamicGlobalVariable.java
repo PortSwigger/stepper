@@ -1,5 +1,7 @@
 package com.xreous.stepperng.variable;
 
+import com.xreous.stepperng.variable.transform.TransformChain;
+
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -14,6 +16,7 @@ public class DynamicGlobalVariable extends StepVariable {
     private String hostFilter;
     private Pattern hostPattern;
     private boolean captureFromRequests;
+    private transient volatile TransformChain transforms = TransformChain.EMPTY;
 
     public DynamicGlobalVariable() {
         this("", null, null);
@@ -91,18 +94,31 @@ public class DynamicGlobalVariable extends StepVariable {
     private boolean applyRegex(String text) {
         Matcher m = regex.matcher(text);
         if (m.find()) {
-            String oldValue = this.value;
-            if (m.groupCount() > 0) {
-                this.value = m.group(1);
-            } else {
-                this.value = m.group();
-            }
-            if (this.value != null && !this.value.equals(oldValue)) {
+            String raw = m.groupCount() > 0 ? m.group(1) : m.group();
+            CaptureOutcome outcome = storeCapture(raw, this.transforms);
+            if (outcome.changed() && this.value != null) {
                 notifyChanges();
                 return true;
             }
+            if (outcome.errorStateChanged()) notifyChanges();
         }
         return false;
+    }
+
+    public TransformChain getTransforms() {
+        return transforms;
+    }
+
+    /**
+     * Replaces the transform chain. If something was captured this session, the new chain is
+     * re-applied to that raw capture so the value reflects the change straight away.
+     */
+    public void setTransforms(TransformChain chain) {
+        this.transforms = chain == null ? TransformChain.EMPTY : chain;
+        clearCaptureState();
+        String raw = this.lastRawCapture;
+        if (raw != null) storeCapture(raw, this.transforms);
+        notifyChanges();
     }
 
     public boolean isCaptureFromRequests() {

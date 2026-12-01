@@ -2,6 +2,8 @@ package com.xreous.stepperng.util;
 
 import com.xreous.stepperng.Stepper;
 import com.xreous.stepperng.sequence.StepSequence;
+import com.xreous.stepperng.step.Step;
+import com.xreous.stepperng.variable.StepVariable;
 import com.xreous.stepperng.variable.DynamicGlobalVariable;
 import com.xreous.stepperng.variable.DynamicGlobalVariableManager;
 import com.xreous.stepperng.variable.StaticGlobalVariable;
@@ -12,6 +14,8 @@ import java.awt.Component;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -20,6 +24,12 @@ import java.util.Set;
 /**
  * Centralised duplicate-name detection. User actions: non-blocking warning. Imports: single summary.
  * Names are compared case-insensitively, matching {@code SequenceManager.findSequence} semantics.
+ *
+ * <p>Step variables: one identifier is one logical value. Two variables with the same identifier
+ * in one step is a configuration error (only the later one resolves). The same identifier in
+ * different steps is the shared-name feature and is not reported, unless the spellings differ
+ * only by case: those are substituted and synced as separate values, while published-variable
+ * lookup and highlighting treat them as one.
  */
 public final class DuplicateNameWarning {
 
@@ -65,6 +75,111 @@ public final class DuplicateNameWarning {
         if (matches > 0) warn(parent, "dynamic global variable ($DVAR)", name, null);
     }
 
+    // --- step variables ------------------------------------------------------------------
+
+    /**
+     * Identifiers used more than once within one step, compared ignoring case. Pre- and
+     * post-execution variables share one namespace. Keyed by lower-case identifier; the value
+     * lists every spelling in declaration order.
+     */
+    public static Map<String, List<String>> findStepCollisions(List<String> identifiers) {
+        Map<String, List<String>> byKey = new LinkedHashMap<>();
+        for (String id : identifiers) {
+            if (id == null || id.isBlank()) continue;
+            byKey.computeIfAbsent(id.toLowerCase(Locale.ROOT), k -> new ArrayList<>()).add(id);
+        }
+        byKey.values().removeIf(l -> l.size() < 2);
+        return byKey;
+    }
+
+    /**
+     * Identifiers across a sequence that match ignoring case but are spelled differently.
+     * Exact repeats are not reported. Keyed by lower-case identifier; the value is every spelling.
+     */
+    public static Map<String, Set<String>> findCaseVariants(List<String> identifiers) {
+        Map<String, Set<String>> byKey = new LinkedHashMap<>();
+        for (String id : identifiers) {
+            if (id == null || id.isBlank()) continue;
+            byKey.computeIfAbsent(id.toLowerCase(Locale.ROOT), k -> new LinkedHashSet<>()).add(id);
+        }
+        byKey.values().removeIf(s -> s.size() < 2);
+        return byKey;
+    }
+
+    private static List<String> identifiersOf(Step step) {
+        List<String> ids = new ArrayList<>();
+        for (StepVariable v : step.getVariableManager().getVariables()) ids.add(v.getIdentifier());
+        return ids;
+    }
+
+    private static List<String> identifiersOf(StepSequence sequence) {
+        List<String> ids = new ArrayList<>();
+        for (Step s : sequence.getSteps()) ids.addAll(identifiersOf(s));
+        return ids;
+    }
+
+    /**
+     * Explains why {@code identifier} in {@code step} is flagged, or returns null if it is not.
+     * Used for cell tooltips and highlighting.
+     */
+    public static String describeStepVariableCollision(Step step, String identifier) {
+        if (step == null || identifier == null || identifier.isBlank()) return null;
+        String key = identifier.toLowerCase(Locale.ROOT);
+        List<String> parts = new ArrayList<>();
+        List<String> inStep = findStepCollisions(identifiersOf(step)).get(key);
+        if (inStep != null) {
+            parts.add("This step defines \"" + identifier + "\" " + inStep.size()
+                    + " times. Only the last one is used when $VAR:" + identifier + "$ is resolved.");
+        }
+        if (step.getSequence() != null) {
+            Set<String> variants = findCaseVariants(identifiersOf(step.getSequence())).get(key);
+            if (variants != null) {
+                parts.add("Spellings " + String.join(", ", quoteAll(variants)) + " differ only by case. They are"
+                        + " substituted and synced as separate values, but published-variable lookup treats them as one.");
+            }
+        }
+        return parts.isEmpty() ? null : String.join("\n", parts);
+    }
+
+    /** Non-blocking warning after a step variable is added or renamed. */
+    public static void checkStepVariableName(Component parent, Step step, StepVariable variable) {
+        if (variable == null) return;
+        String detail = describeStepVariableCollision(step, variable.getIdentifier());
+        if (detail == null) return;
+        final String msg = "Variable identifier \"" + variable.getIdentifier() + "\" collides with another.\n\n"
+                + detail + "\n\nEach identifier should hold one logical value. Please rename one of them.";
+        SwingUtilities.invokeLater(() ->
+                JOptionPane.showMessageDialog(resolveParent(parent), msg,
+                        "Stepper — Duplicate Name", JOptionPane.WARNING_MESSAGE));
+    }
+
+    /** Summary lines for step-variable collisions in one sequence; empty when there are none. */
+    public static List<String> summariseStepVariables(StepSequence sequence) {
+        List<String> lines = new ArrayList<>();
+        String seqTitle = sequence.getTitle() == null ? "(untitled)" : sequence.getTitle();
+        int index = 0;
+        for (Step step : sequence.getSteps()) {
+            index++;
+            String stepLabel = step.getTitle() != null && !step.getTitle().isBlank()
+                    ? step.getTitle() : "Step " + index;
+            for (List<String> spellings : findStepCollisions(identifiersOf(step)).values()) {
+                lines.add("  • Sequence \"" + seqTitle + "\", " + stepLabel + ": variable \""
+                        + spellings.get(0) + "\" defined ×" + spellings.size() + " in one step");
+            }
+        }
+        for (Set<String> variants : findCaseVariants(identifiersOf(sequence)).values()) {
+            lines.add("  • Sequence \"" + seqTitle + "\": variables " + String.join(", ", quoteAll(variants))
+                    + " differ only by case");
+        }
+        return lines;
+    }
+
+    private static List<String> quoteAll(Iterable<String> names) {
+        List<String> out = new ArrayList<>();
+        for (String n : names) out.add("\"" + n + "\"");
+        return out;
+    }
+
     /**
      * Scans the current state for any duplicate names across all three scopes.
      * Returns a human-readable summary, or null if nothing collides.
@@ -86,6 +201,9 @@ public final class DuplicateNameWarning {
                     lines.add("  • Sequence \"" + s.getTitle() + "\" (×" + seqCounts.get(key) + ")");
                 }
             }
+            for (StepSequence s : Stepper.getSequenceManager().getSequences()) {
+                lines.addAll(summariseStepVariables(s));
+            }
         }
 
         DynamicGlobalVariableManager mgr = Stepper.getDynamicGlobalVariableManager();
@@ -102,7 +220,7 @@ public final class DuplicateNameWarning {
         return sb.toString();
     }
 
-    /** Runs {@link #summarise()} and shows a warning dialog on the EDT if anything collides. */
+    /** Runs {@link #summarise()} and shows a warning dialog on the EDT if anything collides (import, load, export). */
     public static void warnImportSummary(Component parent) {
         String summary = summarise();
         if (summary == null) return;

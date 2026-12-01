@@ -21,7 +21,7 @@ public class PostExecVariablePanel extends VariablePanel {
     }
 
     public PostExecVariablePanel(VariableManager variableManager, Step step, HttpResponseEditor responseEditor){
-        super("Post-Execution Variables", variableManager);
+        super(null, variableManager); // titled by the enclosing StepPanel border
         this.step = step;
         this.responseEditor = responseEditor;
         // Table is created by super() before step is assigned, so set it now
@@ -62,6 +62,7 @@ public class PostExecVariablePanel extends VariablePanel {
         StepVariable variable = dialog.run();
         if(variable != null) {
             this.variableManager.addVariable(variable);
+            com.xreous.stepperng.util.DuplicateNameWarning.checkStepVariableName(this, step, variable);
         }
     }
 
@@ -83,8 +84,9 @@ public class PostExecVariablePanel extends VariablePanel {
             int start = range.startIndexInclusive();
             int end = range.endIndexExclusive();
             if (start >= 0 && end > start && end <= responseBytes.length) {
-                preSelection = new String(responseBytes, start, end - start);
-                preSelOffset = start;
+                // Burp reports byte offsets; the dialog works on the UTF-8 decoded text.
+                preSelection = new String(responseBytes, start, end - start, java.nio.charset.StandardCharsets.UTF_8);
+                preSelOffset = com.xreous.stepperng.util.RegexGenerator.charOffset(responseBytes, start);
             }
         }
 
@@ -100,6 +102,7 @@ public class PostExecVariablePanel extends VariablePanel {
             RegexVariable var = new RegexVariable(varName);
             this.variableManager.addVariable(var);
             var.setCondition(result.regex);
+            com.xreous.stepperng.util.DuplicateNameWarning.checkStepVariableName(this, step, var);
         }
     }
 
