@@ -2,6 +2,8 @@
 
 A Burp Suite extension for chaining multi-step HTTP request sequences with automatic variable extraction, session management, and conditional logic. Define a login flow once, extract tokens with regex, and let Stepper-NG replay it transparently whenever Scanner, Intruder, or Repeater needs a fresh session.
 
+Download from the [BApp store](https://portswigger.net/bappstore/065d156ecefd480fa3efa36e05d55f77)!
+
 Examples & writeup: https://xreous.io/posts/stepper-ng/
 
 Also check out this great video tutorial by [ryarmst](https://github.com/ryarmst): https://www.youtube.com/playlist?list=PLwdBLHqdMyeFp2jdshGSOYEYXqPQrEzIK
@@ -89,13 +91,23 @@ Enable "Hold requests while sequence is executing" in Preferences → Session Ha
 ### Shared Variable Names
 When multiple steps extract the same value (e.g., a JWT) from different endpoints, give them the same identifier. The value syncs across same-named variables after either step executes. Only one needs to be published.
 
+Each identifier holds one value: the last write in step order wins. Stepper warns when one step defines an identifier twice, or when identifiers differ only by case (`jwt` vs `JWT`).
+
+### Capture Transforms
+Decode or encode a captured value before it is stored: double-click a post-execution variable's Transform column, or use Edit… on a `$DVAR`. Transforms chain in order.
+
+- Base64 decode/encode (standard and URL-safe), URL decode/encode, hex, JSON/JS unescape, HTML entity decode, trim
+- On failure the previous value is kept and the Value cell turns red
+
 ### Auto-Backup
 Stepper-NG can periodically back up all sequences, variables, and settings to JSON files. This protects against data loss from Burp project file corruption.
 
 Backup files use the same JSON format as manual Export, so they can be restored via Import. A final backup is automatically performed when the extension is unloaded.
 
+### Auto-Regex
+Highlight a value to generate an extraction regex. Each regex is checked to capture the highlighted occurrence and to keep working when the value changes; the dialog shows whether that check passed.
+
 ### Other Features
-- Auto-regex generation from highlighted response text
 - Stepper Replacements tab - previews all variable replacements with highlighting
 - Sequence Overview tab - summary of all steps with conditions, variables (✦ = published), and last result
 - Sequence arguments via `X-Stepper-Execute-Before: seq: var=val` or `X-Stepper-Argument: var=val` headers
@@ -169,6 +181,8 @@ If the extension sends requests with no variable references (literal stale token
 ```
 
 Output: `releases/stepper-ng.jar`
+
+`./gradlew test` includes headless UI layout tests; screenshots go to `build/ui-harness/`.
 
 Requirements: Java 21, Gradle 9.4.0 (wrapper included)
 

@@ -2,6 +2,7 @@ package com.xreous.stepperng.variable.serializer;
 
 import com.google.gson.*;
 import com.xreous.stepperng.variable.DynamicGlobalVariable;
+import com.xreous.stepperng.variable.transform.TransformChain;
 
 import java.lang.reflect.Type;
 
@@ -14,6 +15,7 @@ public class DynamicGlobalVariableSerializer implements JsonSerializer<DynamicGl
         String hostFilter = obj.has("hostFilter") ? obj.get("hostFilter").getAsString() : null;
         boolean captureFromRequests = obj.has("captureFromRequests") && obj.get("captureFromRequests").getAsBoolean();
         DynamicGlobalVariable var = new DynamicGlobalVariable(identifier, regex, hostFilter, captureFromRequests);
+        if (obj.has("transforms")) var.setTransforms(TransformChain.fromJson(obj.get("transforms")));
         if (obj.has("value") && !obj.get("value").isJsonNull()) {
             var.setValue(obj.get("value").getAsString());
         }
@@ -30,6 +32,9 @@ public class DynamicGlobalVariableSerializer implements JsonSerializer<DynamicGl
         }
         if (src.isCaptureFromRequests()) {
             obj.addProperty("captureFromRequests", true);
+        }
+        if (!src.getTransforms().isEmpty()) {
+            obj.add("transforms", src.getTransforms().toJson());
         }
         return obj;
     }
