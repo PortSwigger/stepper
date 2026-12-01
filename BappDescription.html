@@ -9,6 +9,8 @@
 <ul>
   <li>Build ordered sequences of requests, extract values from each response, and reuse them in later steps with the
     <code class="InlineCode">$VAR:name$</code> syntax.</li>
+  <li>Decode or encode captured values before they are stored, with chainable Base64, URL, hex, JSON/JS unescape, HTML
+    entity decode, and trim transforms on regex and dynamic global variables.</li>
   <li>Reference a published variable from Repeater, Intruder, or Scanner with <code
       class="InlineCode">$VAR:Sequence:name$</code> and have its sequence run automatically, keeping sessions valid
     during scans without manual intervention.</li>
