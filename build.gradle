@@ -15,12 +15,19 @@ repositories {
 dependencies {
     compileOnly 'net.portswigger.burp.extensions:montoya-api:2026.2'
     implementation project(':BurpMontoyaUtilities')
+    // Variable classes reference Montoya types; compileOnly is not on the test classpath.
+    testImplementation 'net.portswigger.burp.extensions:montoya-api:2026.2'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 test {
     useJUnitPlatform()
+    // UI layout tests (src/test/.../ui) render Swing panels without a display.
+    systemProperty 'java.awt.headless', 'true'
+    systemProperty 'stepper.printRegexes', System.getProperty('stepper.printRegexes', 'false')
+    systemProperty 'stepper.uiHarnessDir', layout.buildDirectory.dir('ui-harness').get().asFile.path
+    jvmArgs '--add-opens', 'java.desktop/javax.swing=ALL-UNNAMED'
 }
 
 project(':BurpMontoyaUtilities').tasks.matching { it.name in ['test', 'compileTestJava'] }.configureEach {

@@ -172,16 +172,18 @@ public class AutoRegexDialog {
         capturePreviewLabel.setFont(editorFont);
         capturePreviewLabel.setForeground(new Color(0, 128, 0));
 
-        textArea.addCaretListener(e -> {
+        // Regenerate once the selection settles, not on every caret step while dragging.
+        Timer regenerate = new Timer(150, ev -> {
             String selected = textArea.getSelectedText();
             if (selected == null || selected.isEmpty()) return;
             int selStart = textArea.getSelectionStart();
             String regex = RegexGenerator.generateRegex(messageText, selected, selStart);
             regexField.setText(regex);
-            statusLabel.setText("Regex generated for: " +
-                    (selected.length() > 60 ? selected.substring(0, 60) + "..." : selected));
+            statusLabel.setText(describeGenerated(regex, messageText, selected, selStart));
             updateCapturePreview(regex, messageText, capturePreviewLabel);
         });
+        regenerate.setRepeats(false);
+        textArea.addCaretListener(e -> regenerate.restart());
 
         regexField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             private void update() {
@@ -268,8 +270,7 @@ public class AutoRegexDialog {
                         textArea.setSelectionEnd(end);
                         String regex = RegexGenerator.generateRegex(messageText, preSelection, preSelOffset);
                         regexField.setText(regex);
-                        statusLabel.setText("Regex generated for: " +
-                                (preSelection.length() > 60 ? preSelection.substring(0, 60) + "..." : preSelection));
+                        statusLabel.setText(describeGenerated(regex, messageText, preSelection, preSelOffset));
                         updateCapturePreview(regex, messageText, capturePreviewLabel);
                     }
                 } catch (Exception ignored) {}
@@ -278,6 +279,16 @@ public class AutoRegexDialog {
 
         dialog.setVisible(true);
         return result[0];
+    }
+
+    /** Status line for a generated regex, saying how far it was verified. */
+    private static String describeGenerated(String regex, String text, String selected, int selStart) {
+        String shown = selected.length() > 60 ? selected.substring(0, 60) + "..." : selected;
+        if (regex == null || regex.isEmpty()) return "Could not build a regex for: " + shown;
+        if (RegexGenerator.isRobust(regex, text, selected, selStart)) {
+            return "Regex for: " + shown + "  (checked: captures this value and a changed one)";
+        }
+        return "Regex for: " + shown + "  (captures this value; the anchor may include text that changes)";
     }
 
     private static void updateCapturePreview(String regex, String text, JLabel previewLabel) {

@@ -10,8 +10,11 @@ import java.awt.*;
 
 public class PreExecVariablePanel extends VariablePanel {
 
+    private final Step step;
+
     public PreExecVariablePanel(VariableManager variableManager, Step step){
-        super("Pre-Execution Variables", variableManager);
+        super(null, variableManager); // titled by the enclosing StepPanel border
+        this.step = step;
         if (this.variableTable instanceof PreExecutionVariableTable preTable) {
             preTable.setStep(step);
         }
@@ -29,6 +32,7 @@ public class PreExecVariablePanel extends VariablePanel {
         StepVariable variable = dialog.run();
         if(variable != null) {
             this.variableManager.addVariable(variable);
+            com.xreous.stepperng.util.DuplicateNameWarning.checkStepVariableName(this, step, variable);
         }
     }
 

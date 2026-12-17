@@ -2,6 +2,7 @@ package com.xreous.stepperng.variable;
 
 import com.xreous.stepperng.step.StepExecutionInfo;
 import com.xreous.stepperng.step.StepVariableManager;
+import com.xreous.stepperng.variable.transform.TransformChain;
 
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -12,6 +13,8 @@ public class RegexVariable extends PostExecutionStepVariable {
 
     transient Pattern regex = null;
     String regexString = null;
+    // Serialised by RegexVariableSerializer, not reflection.
+    transient volatile TransformChain transforms = TransformChain.EMPTY;
 
     public RegexVariable(){
         this(UUID.randomUUID().toString(), null);
@@ -95,13 +98,34 @@ public class RegexVariable extends PostExecutionStepVariable {
         if (p == null) return;
         Matcher m = p.matcher(response);
         if(m.find()) {
-            if(m.groupCount() > 0) this.value = m.group(1);
-            else this.value = m.group();
-            this.lastUpdated = System.currentTimeMillis();
-            notifyChanges();
+            String raw = m.groupCount() > 0 ? m.group(1) : m.group();
+            CaptureOutcome outcome = storeCapture(raw, this.transforms);
+            if (outcome.stored() || outcome.errorStateChanged()) notifyChanges();
         }
     }
 
+    /** The untransformed match against {@code responseBytes}, without storing anything. Null if no match. */
+    public String peekRawCapture(byte[] responseBytes) {
+        Pattern p = ensureCompiled();
+        if (p == null || responseBytes == null || responseBytes.length == 0) return null;
+        Matcher m = p.matcher(new String(responseBytes, java.nio.charset.StandardCharsets.UTF_8));
+        if (!m.find()) return null;
+        return m.groupCount() > 0 ? m.group(1) : m.group();
+    }
+
+    public TransformChain getTransforms() {
+        return transforms;
+    }
+
+    /** Replaces the transform chain and re-captures from the step's last response, if any. */
+    public void setTransforms(TransformChain chain) {
+        this.transforms = chain == null ? TransformChain.EMPTY : chain;
+        clearCaptureState();
+        if (this.variableManager != null) {
+            ((StepVariableManager) this.variableManager).updateVariableWithPreviousExecutionResult(this);
+        }
+        notifyChanges();
+    }
 
 
     public Pattern getPattern() {

@@ -1,6 +1,9 @@
 package com.xreous.stepperng.step.view;
 
 import com.xreous.stepperng.step.Step;
+import com.xreous.stepperng.step.StepVariableManager;
+import com.xreous.stepperng.util.DuplicateNameWarning;
+import com.xreous.stepperng.util.view.IdentifierCollisionRenderer;
 import com.xreous.stepperng.util.view.TableColumnSizer;
 import com.xreous.stepperng.variable.PreExecutionStepVariable;
 import com.xreous.stepperng.variable.StepVariable;
@@ -23,6 +26,7 @@ public class PreExecutionVariableTable extends JTable {
         super();
         this.variableManager = variableManager;
         this.setModel(new PreExecutionVariableTableModel(variableManager));
+        this.getColumnModel().getColumn(0).setCellRenderer(new IdentifierCollisionRenderer(this::currentStep));
         this.createDefaultTableHeader();
 
         FontMetrics metrics = this.getFontMetrics(this.getFont());
@@ -31,8 +35,8 @@ public class PreExecutionVariableTable extends JTable {
 
         this.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
 
-        // Columns: Identifier, Last Value
-        TableColumnSizer.pack(this, new int[]{20, 40});
+        // Columns: Identifier, Last Value (fills the rest)
+        TableColumnSizer.install(this, new int[]{20, 0});
 
         addMouseListener(new MouseAdapter() {
             @Override
@@ -44,6 +48,11 @@ public class PreExecutionVariableTable extends JTable {
 
     public void setStep(Step step) {
         this.step = step;
+    }
+
+    private Step currentStep() {
+        if (step != null) return step;
+        return variableManager instanceof StepVariableManager svm ? svm.getStep() : null;
     }
 
     private void handlePopup(MouseEvent e) {
@@ -138,8 +147,12 @@ public class PreExecutionVariableTable extends JTable {
         @Override
         public void setValueAt(Object value, int row, int col) {
             PreExecutionStepVariable var = this.variableManager.getPreExecutionVariables().get(row);
-            switch (col){
-                case 0: var.setIdentifier((String) value); break;
+            if (col == 0) {
+                String old = var.getIdentifier();
+                var.setIdentifier((String) value);
+                if (value != null && !value.equals(old)) {
+                    DuplicateNameWarning.checkStepVariableName(PreExecutionVariableTable.this, currentStep(), var);
+                }
             }
             this.fireTableRowsUpdated(row, row);
         }

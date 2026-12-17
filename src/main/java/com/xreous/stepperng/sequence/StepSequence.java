@@ -42,6 +42,8 @@ public class StepSequence
     private final CopyOnWriteArrayList<SequenceExecutionListener> sequenceExecutionListeners;
 
     private transient int consecutiveFailures = 0;
+    /** UI-side cache owned by {@code DuplicateNameWarning}; never serialised. */
+    private transient volatile Object collisionIndex;
     private transient final AtomicBoolean showingBrokenDialog = new AtomicBoolean(false);
     private transient volatile long lastBrokenDialogDismissedAt = 0;
     private static final long BROKEN_DIALOG_COOLDOWN_MS = 30_000;
@@ -697,6 +699,9 @@ public class StepSequence
             stepListener.onStepRemoved(step);
         }
     }
+
+    public Object getCollisionIndex() { return collisionIndex; }
+    public void setCollisionIndex(Object index) { this.collisionIndex = index; }
 
     public ArrayList<Step> getSteps() {
         return this.steps;

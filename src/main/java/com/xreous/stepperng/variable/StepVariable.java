@@ -1,13 +1,10 @@
 package com.xreous.stepperng.variable;
 
+import com.xreous.stepperng.Stepper;
 import com.xreous.stepperng.sequence.StepSequence;
-import com.xreous.stepperng.step.Step;
-import com.xreous.stepperng.step.StepExecutionInfo;
+import com.xreous.stepperng.variable.transform.TransformChain;
 
-import javax.swing.*;
-import javax.swing.table.DefaultTableCellRenderer;
-import javax.swing.table.TableCellRenderer;
-import java.awt.*;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 public abstract class StepVariable {
@@ -22,6 +19,9 @@ public abstract class StepVariable {
     protected volatile String value;
     protected boolean published;
     protected transient long lastUpdated;
+    // Capture diagnostics; session-only. Written from HTTP worker threads, read by the EDT.
+    protected transient volatile String lastRawCapture;
+    protected transient volatile String transformError;
 
     private StepVariable(){
 
@@ -53,6 +53,52 @@ public abstract class StepVariable {
     public abstract String getValuePreview();
 
     public long getLastUpdated() { return lastUpdated; }
+
+    /** The text the regex matched before any transform, or null if nothing has been captured this session. */
+    public String getLastRawCapture() { return lastRawCapture; }
+
+    /** Why the last capture could not be transformed, or null if it succeeded. */
+    public String getTransformError() { return transformError; }
+
+    /** Result of {@link #storeCapture}: whether a value was written, whether it differs, whether the error state flipped. */
+    protected record CaptureOutcome(boolean stored, boolean changed, boolean errorStateChanged) {}
+
+    /**
+     * Writes a freshly captured value through {@code chain}. On transform failure the previous value
+     * is kept and the error is recorded; the error is logged once per distinct message, not per
+     * capture, since passthrough and DVAR capture run on every proxied response.
+     * Does not notify listeners; callers decide.
+     */
+    protected CaptureOutcome storeCapture(String raw, TransformChain chain) {
+        String previousError = this.transformError;
+        this.lastRawCapture = raw;
+        TransformChain.Result result = (chain == null ? TransformChain.EMPTY : chain).apply(raw);
+        if (!result.ok()) {
+            this.transformError = result.error();
+            boolean flipped = !result.error().equals(previousError);
+            if (flipped) logTransformError(result.error());
+            return new CaptureOutcome(false, false, flipped);
+        }
+        this.transformError = null;
+        String old = this.value;
+        this.value = result.value();
+        this.lastUpdated = System.currentTimeMillis();
+        return new CaptureOutcome(true, !Objects.equals(old, result.value()), previousError != null);
+    }
+
+    /** Drops capture diagnostics, e.g. after the transform chain is changed. */
+    protected void clearCaptureState() {
+        this.transformError = null;
+    }
+
+    private void logTransformError(String error) {
+        try {
+            Stepper.montoya.logging().logToError("Stepper: transform failed for variable \"" + identifier
+                    + "\": " + error + ". Previous value kept.");
+        } catch (Throwable ignored) {
+            // No Burp context (unit tests) or logging unavailable.
+        }
+    }
 
     public void notifyChanges(){
         if(this.variableManager != null) variableManager.onVariableChange(this);

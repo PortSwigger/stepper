@@ -1,6 +1,7 @@
 package com.xreous.stepperng.variable.serializer;
 
 import com.xreous.stepperng.variable.RegexVariable;
+import com.xreous.stepperng.variable.transform.TransformChain;
 import com.google.gson.*;
 
 import java.lang.reflect.Type;
@@ -14,6 +15,9 @@ public class RegexVariableSerializer implements JsonSerializer<RegexVariable>, J
         if(jsonObject.has("value")) {
             stepVariable.setValue(jsonObject.get("value").getAsString());
         }
+        // Before setCondition so any re-capture already uses the chain. The stored value is the
+        // transformed value and is not transformed again.
+        if (jsonObject.has("transforms")) stepVariable.setTransforms(TransformChain.fromJson(jsonObject.get("transforms")));
         stepVariable.setCondition(jsonObject.get("pattern") != null ? jsonObject.get("pattern").getAsString() : "" );
         if(jsonObject.has("published")) stepVariable.setPublished(jsonObject.get("published").getAsBoolean());
         return stepVariable;
@@ -27,6 +31,8 @@ public class RegexVariableSerializer implements JsonSerializer<RegexVariable>, J
         obj.addProperty("value", src.getValue());
         obj.addProperty("pattern", src.getConditionText());
         if (src.isPublished()) obj.addProperty("published", true);
+        // Only written when set, so exports of sequences without transforms are unchanged.
+        if (!src.getTransforms().isEmpty()) obj.add("transforms", src.getTransforms().toJson());
         return obj;
     }
 }

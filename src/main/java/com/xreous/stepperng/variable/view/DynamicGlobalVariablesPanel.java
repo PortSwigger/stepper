@@ -4,6 +4,9 @@ import com.xreous.stepperng.variable.DynamicGlobalVariableManager;
 import com.xreous.stepperng.variable.StaticGlobalVariable;
 import com.xreous.stepperng.variable.listener.StepVariableListener;
 import com.xreous.stepperng.variable.StepVariable;
+import com.xreous.stepperng.util.dialog.TransformChainDialog;
+import com.xreous.stepperng.util.view.CaptureValueRenderer;
+import com.xreous.stepperng.variable.transform.TransformChain;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -26,9 +29,8 @@ public class DynamicGlobalVariablesPanel extends JPanel {
         this.staticTableModel = new StaticVarTableModel();
         this.staticTable = new JTable(staticTableModel);
         staticTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        staticTable.getColumnModel().getColumn(0).setPreferredWidth(150);
-        staticTable.getColumnModel().getColumn(1).setPreferredWidth(400);
         staticTable.setRowHeight(staticTable.getFontMetrics(staticTable.getFont()).getHeight() + 8);
+        com.xreous.stepperng.util.view.TableColumnSizer.install(staticTable, new int[]{28, 0});
         staticTable.addMouseListener(new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) { handleStaticPopup(e); }
             @Override public void mouseReleased(MouseEvent e) { handleStaticPopup(e); }
@@ -67,12 +69,11 @@ public class DynamicGlobalVariablesPanel extends JPanel {
         this.dynamicTableModel = new DynamicVarTableModel();
         this.dynamicTable = new JTable(dynamicTableModel);
         dynamicTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        dynamicTable.getColumnModel().getColumn(0).setPreferredWidth(120);
-        dynamicTable.getColumnModel().getColumn(1).setPreferredWidth(280);
-        dynamicTable.getColumnModel().getColumn(2).setPreferredWidth(130);
-        dynamicTable.getColumnModel().getColumn(3).setPreferredWidth(35);
-        dynamicTable.getColumnModel().getColumn(3).setMaxWidth(45);
-        dynamicTable.getColumnModel().getColumn(4).setPreferredWidth(200);
+        // Name, Regex, Host Filter, Req (header-width checkmark), Current Value (fills the rest)
+        com.xreous.stepperng.util.view.TableColumnSizer.install(dynamicTable, new int[]{
+                24, 36, 20, com.xreous.stepperng.util.view.TableColumnSizer.HEADER, 0});
+        dynamicTable.getColumnModel().getColumn(4).setCellRenderer(
+                new CaptureValueRenderer(row -> manager.getVariables().get(row)));
         dynamicTable.setRowHeight(dynamicTable.getFontMetrics(dynamicTable.getFont()).getHeight() + 8);
         dynamicTable.addMouseListener(new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) { handleDynamicPopup(e); }
@@ -112,10 +113,15 @@ public class DynamicGlobalVariablesPanel extends JPanel {
         JSplitPane splitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT, staticPanel, dynamicPanel);
         splitPane.setResizeWeight(0.4);
         this.add(splitPane, BorderLayout.CENTER);
+        // Set the initial proportions once; later visits keep whatever the operator dragged.
+        final boolean[] dividersPrimed = {false};
         addHierarchyListener(e -> {
-            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()
+                    && !dividersPrimed[0]) {
                 SwingUtilities.invokeLater(() -> {
-                    if (splitPane.getHeight() > 0) splitPane.setDividerLocation(0.4);
+                    if (dividersPrimed[0] || splitPane.getHeight() <= 0) return;
+                    dividersPrimed[0] = true;
+                    splitPane.setDividerLocation(0.4);
                     if (staticSplit.getWidth() > 0)  staticSplit.setDividerLocation(0.55);
                     if (dynamicSplit.getWidth() > 0) dynamicSplit.setDividerLocation(0.55);
                 });
@@ -195,6 +201,7 @@ public class DynamicGlobalVariablesPanel extends JPanel {
             int dc = dynamicTableModel.getRowCount();
             if (sc > 0) staticTableModel.fireTableRowsUpdated(0, sc - 1);
             if (dc > 0) dynamicTableModel.fireTableRowsUpdated(0, dc - 1);
+            dynamicDetail.refreshCaptureState();
         });
     }
     private void removeSelectedStatic() {
@@ -264,7 +271,10 @@ public class DynamicGlobalVariablesPanel extends JPanel {
         private final JTextField regexField = new JTextField(40);
         private final JTextField hostField = new JTextField(20);
         private final JCheckBox captureRequests = new JCheckBox("Also capture from requests");
+        private final JLabel transformLabel = new JLabel(" ");
+        private final JButton transformButton = new JButton("Edit…");
         private final JLabel valueLabel = new JLabel(" ");
+        private final JLabel errorLabel = new JLabel(" ");
         private DynamicGlobalVariable bound;
         private boolean updating;
         DynamicDetailPanel() {
@@ -279,11 +289,17 @@ public class DynamicGlobalVariablesPanel extends JPanel {
             g.gridx = 1; g.fill = GridBagConstraints.HORIZONTAL; g.weightx = 1; add(regexField, g);
             g.gridx = 0; g.gridy = 2; g.fill = GridBagConstraints.NONE; g.weightx = 0; add(new JLabel("Host filter (regex, optional):"), g);
             g.gridx = 1; g.fill = GridBagConstraints.HORIZONTAL; g.weightx = 1; add(hostField, g);
-            g.gridx = 0; g.gridy = 3; g.gridwidth = 2; add(captureRequests, g);
-            g.gridy = 4; add(new JLabel("Current value:"), g);
-            g.gridy = 5; valueLabel.setFont(valueLabel.getFont().deriveFont(Font.ITALIC));
+            g.gridx = 0; g.gridy = 3; g.fill = GridBagConstraints.NONE; g.weightx = 0; add(new JLabel("Transform:"), g);
+            JPanel transformRow = new JPanel(new BorderLayout(6, 0));
+            transformRow.add(transformLabel, BorderLayout.CENTER);
+            transformRow.add(transformButton, BorderLayout.EAST);
+            g.gridx = 1; g.fill = GridBagConstraints.HORIZONTAL; g.weightx = 1; add(transformRow, g);
+            g.gridx = 0; g.gridy = 4; g.gridwidth = 2; add(captureRequests, g);
+            g.gridy = 5; add(new JLabel("Current value:"), g);
+            g.gridy = 6; valueLabel.setFont(valueLabel.getFont().deriveFont(Font.ITALIC));
             add(valueLabel, g);
-            g.gridy = 6; g.weighty = 1; g.fill = GridBagConstraints.BOTH;
+            g.gridy = 7; add(errorLabel, g);
+            g.gridy = 8; g.weighty = 1; g.fill = GridBagConstraints.BOTH;
             add(Box.createGlue(), g);
             attach(nameField, () -> { if (bound != null) bound.setIdentifier(nameField.getText().trim()); });
             attach(regexField, () -> { if (bound != null) bound.setRegex(regexField.getText().trim()); });
@@ -294,6 +310,18 @@ public class DynamicGlobalVariablesPanel extends JPanel {
                 if (updating || bound == null) return;
                 bound.setCaptureFromRequests(captureRequests.isSelected());
                 manager.notifyVariableChanged(bound);
+            });
+            transformButton.addActionListener(e -> {
+                if (bound == null) return;
+                DynamicGlobalVariable target = bound;
+                TransformChain edited = TransformChainDialog.show(this, target.getIdentifier(),
+                        target.getTransforms(), target.getLastRawCapture());
+                if (edited != null && !edited.equals(target.getTransforms())) {
+                    target.setTransforms(edited);
+                    // DVARs have no VariableManager, so notify here; this is also what persists the change.
+                    manager.notifyVariableChanged(target);
+                    if (bound == target) bind(target);
+                }
             });
             nameField.addFocusListener(new java.awt.event.FocusAdapter() {
                 @Override public void focusLost(java.awt.event.FocusEvent e) {
@@ -310,14 +338,25 @@ public class DynamicGlobalVariablesPanel extends JPanel {
                 regexField.setText(v != null && v.getRegexString() != null ? v.getRegexString() : "");
                 hostField.setText(v != null && v.getHostFilter() != null ? v.getHostFilter() : "");
                 captureRequests.setSelected(v != null && v.isCaptureFromRequests());
-                String val = v != null ? v.getValue() : null;
-                valueLabel.setText(val != null && !val.isEmpty() ? val : "(no match yet)");
+                String chain = v != null ? v.getTransforms().describe() : "";
+                transformLabel.setText(chain.isEmpty() ? "(none)" : chain);
+                refreshCaptureState();
                 boolean en = v != null;
                 nameField.setEnabled(en); regexField.setEnabled(en);
                 hostField.setEnabled(en); captureRequests.setEnabled(en);
+                transformButton.setEnabled(en);
             } finally { updating = false; }
         }
         void focusName() { SwingUtilities.invokeLater(() -> { nameField.selectAll(); nameField.requestFocusInWindow(); }); }
+        /** Updates the value and transform-error labels only; leaves the editable fields alone. Call on the EDT. */
+        void refreshCaptureState() {
+            DynamicGlobalVariable v = bound;
+            String val = v != null ? v.getValue() : null;
+            valueLabel.setText(val != null && !val.isEmpty() ? val : "(no match yet)");
+            String err = v != null ? v.getTransformError() : null;
+            errorLabel.setForeground(com.xreous.stepperng.util.view.Themes.errorForeground(this));
+            errorLabel.setText(err != null ? "Transform failed, previous value kept: " + err : " ");
+        }
         private void attach(JTextField field, Runnable apply) {
             field.getDocument().addDocumentListener(new DocumentListener() {
                 @Override public void insertUpdate(DocumentEvent e) { commit(); }

@@ -88,7 +88,8 @@ public class SequenceOverviewPanel extends JPanel {
         overviewTable.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
         overviewTable.getTableHeader().setReorderingAllowed(false);
         overviewTable.setDefaultRenderer(Object.class, new OverviewCellRenderer());
-        packOverviewColumns();
+        // Re-pack only when steps are added/removed, and never after the operator resizes a column.
+        com.xreous.stepperng.util.view.TableColumnSizer.install(overviewTable, this::packOverviewColumns);
 
         overviewTable.addMouseListener(new MouseAdapter() {
             @Override
@@ -118,16 +119,17 @@ public class SequenceOverviewPanel extends JPanel {
         this.publishedTable = new JTable(publishedModel);
         publishedTable.setRowHeight(publishedTable.getFontMetrics(publishedTable.getFont()).getHeight() + 8);
         publishedTable.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
-        TableColumnModel cm = publishedTable.getColumnModel();
-        cm.getColumn(0).setMaxWidth(65);
-        cm.getColumn(0).setPreferredWidth(65);
-        cm.getColumn(1).setPreferredWidth(100);
-        cm.getColumn(2).setPreferredWidth(100);
-        cm.getColumn(3).setPreferredWidth(120);
-        cm.getColumn(4).setPreferredWidth(400);
-        cm.getColumn(5).setMaxWidth(80);
-        cm.getColumn(5).setPreferredWidth(70);
         publishedTable.setDefaultRenderer(Object.class, new PublishedVarsCellRenderer());
+        // Widths come from font metrics, not pixels, so HiDPI fonts don't clip "Published" or the timestamp.
+        // Value is capped so a long JWT doesn't squeeze the other columns; every column stays resizable.
+        com.xreous.stepperng.util.view.TableColumnSizer.install(publishedTable, () -> {
+            com.xreous.stepperng.util.view.TableColumnSizer.pack(publishedTable, new int[]{
+                    com.xreous.stepperng.util.view.TableColumnSizer.HEADER, 24, 24, 32, 60,
+                    com.xreous.stepperng.util.view.TableColumnSizer.HEADER});
+            com.xreous.stepperng.util.view.TableColumnSizer.fitToSample(publishedTable, 5, "88:88:88");
+            // Value starts at most 60em wide but is the fill column: it takes any spare width.
+            publishedTable.getColumnModel().getColumn(4).setMaxWidth(Integer.MAX_VALUE);
+        });
 
         publishedTable.addMouseListener(new MouseAdapter() {
             @Override
@@ -163,7 +165,6 @@ public class SequenceOverviewPanel extends JPanel {
         }
 
         refresh();
-        SwingUtilities.invokeLater(() -> packTableColumns(publishedTable));
 
         addHierarchyListener(e -> {
             if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0
@@ -288,7 +289,6 @@ public class SequenceOverviewPanel extends JPanel {
         int header = publishedTable.getTableHeader() != null ? publishedTable.getTableHeader().getPreferredSize().height : 22;
         publishedTable.setPreferredScrollableViewportSize(
                 new Dimension(0, rows * publishedTable.getRowHeight() + header + 4));
-        SwingUtilities.invokeLater(() -> { packOverviewColumns(); packTableColumns(publishedTable); });
     }
 
     private void packOverviewColumns() {
@@ -297,7 +297,7 @@ public class SequenceOverviewPanel extends JPanel {
         FontMetrics fm = overviewTable.getFontMetrics(overviewTable.getFont());
         int em = Math.max(1, fm.charWidth('M'));
         int pad = em * 2;
-        int[] caps = {0, 9, 18, 22, 28, 22, 18, 0};
+        int[] caps = {0, 9, 18, 22, 28, 22, 30, 0};
         int[] weight = {3, 8, 14, 16, 18, 14, 12, 30};
         for (int col = 0; col < cm.getColumnCount() && col < caps.length; col++) {
             int headerW = fm.stringWidth(overviewTable.getColumnName(col)) + pad;
@@ -311,38 +311,18 @@ public class SequenceOverviewPanel extends JPanel {
             TableColumn c = cm.getColumn(col);
             c.setMinWidth(Math.min(headerW, pref));
             c.setPreferredWidth(Math.max(pref, weight[col] * em));
-            c.setMaxWidth(capPx);
+            // Caps bound the automatic width only; the operator can still drag a column wider.
+            // Only the last column is unbounded, so it takes the spare width.
+            int prefW = Math.max(pref, weight[col] * em);
+            c.setMaxWidth(caps[col] > 0
+                    ? com.xreous.stepperng.util.view.TableColumnSizer.dragLimit(overviewTable, prefW)
+                    : Integer.MAX_VALUE);
         }
         int hashW = fm.stringWidth("99") + em;
         TableColumn first = cm.getColumn(0);
         first.setMinWidth(hashW);
         first.setPreferredWidth(hashW);
         first.setMaxWidth(hashW);
-    }
-
-    private void packTableColumns(JTable table) {
-        if (table.getColumnCount() == 0 || table.getRowCount() == 0) return;
-        TableColumnModel columnModel = table.getColumnModel();
-        FontMetrics fm = table.getFontMetrics(table.getFont());
-        int padding = 20;
-
-        for (int col = 0; col < columnModel.getColumnCount(); col++) {
-            TableColumn column = columnModel.getColumn(col);
-            int headerWidth = fm.stringWidth(table.getColumnName(col)) + padding;
-            int maxWidth = headerWidth;
-
-            for (int row = 0; row < table.getRowCount(); row++) {
-                Object value = table.getValueAt(row, col);
-                if (value != null && !(value instanceof Boolean)) {
-                    maxWidth = Math.max(maxWidth, fm.stringWidth(value.toString()) + padding);
-                }
-            }
-
-            column.setMinWidth(Math.min(maxWidth, 60));
-            column.setPreferredWidth(maxWidth);
-        }
-
-        table.revalidate();
     }
 
     private void updateConflictWarning() {

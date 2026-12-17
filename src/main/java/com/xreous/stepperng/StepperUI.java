@@ -203,10 +203,20 @@ public class StepperUI {
         for (Step step : sequence.getSteps()) ensureStepPanel(sequence, step);
         StepListener listener = new StepAdapter() {
             @Override public void onStepAdded(Step step) {
-                SwingUtilities.invokeLater(() -> ensureStepPanel(sequence, step));
+                SwingUtilities.invokeLater(() -> {
+                    ensureStepPanel(sequence, step);
+                    refreshStepCombos(sequence);
+                });
             }
             @Override public void onStepRemoved(Step step) {
-                SwingUtilities.invokeLater(() -> removeStepPanel(step));
+                SwingUtilities.invokeLater(() -> {
+                    removeStepPanel(step);
+                    refreshStepCombos(sequence);
+                });
+            }
+            // Fires on reorder and rename as well as edits; the combos skip the rebuild when nothing changed.
+            @Override public void onStepUpdated(Step step) {
+                SwingUtilities.invokeLater(() -> refreshStepCombos(sequence));
             }
         };
         sequence.addStepListener(listener);
@@ -246,6 +256,13 @@ public class StepperUI {
         if (panel != null) {
             panel.dispose();
             detailContainer.remove(panel);
+        }
+    }
+    /** Rebuilds the condition goto lists so they track the sequence's current steps. */
+    private void refreshStepCombos(StepSequence sequence) {
+        for (Step s : sequence.getSteps()) {
+            StepPanel sp = stepPanelMap.get(s);
+            if (sp != null) sp.refreshStepCombos();
         }
     }
     private void refreshSubsequentPanels(StepSequence sequence, StepPanel changed) {

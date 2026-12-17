@@ -220,4 +220,31 @@ class RegexGeneratorTest {
         String regex = runOn(text, "bbb");
         assertEquals("bbb", capture(regex, text));
     }
+
+    @Test
+    void charOffsetConvertsBurpByteOffsets() {
+        byte[] bytes = "é✓ token=abc".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int charIndex = "é✓ token=".length();
+        int byteOffset = "é✓ token=".getBytes(java.nio.charset.StandardCharsets.UTF_8).length; // é = 2 bytes, ✓ = 3
+        assertEquals(charIndex + 3, byteOffset);
+        assertEquals(charIndex, RegexGenerator.charOffset(bytes, byteOffset));
+        assertEquals(0, RegexGenerator.charOffset(bytes, 0));
+    }
+
+    @Test
+    void wrongOffsetFallsBackToNearestOccurrence() {
+        String text = "{\"note\":\"héllo ✓\",\"csrf\":\"c-1\"}";
+        int real = text.indexOf("c-1");
+        String regex = RegexGenerator.generateRegex(text, "c-1", real + 4); // as if a byte offset were passed
+        assertEquals("c-1", capture(regex, text));
+    }
+
+    @Test
+    void isRobustDistinguishesAnchorsThatBakeInTheValue() {
+        String text = "HTTP/1.1 200 OK\r\n\r\nid=abc123;";
+        int start = text.indexOf("abc123");
+        assertTrue(RegexGenerator.isRobust("id=([^;\\r\\n]*);", text, "abc123", start));
+        assertFalse(RegexGenerator.isRobust("id=(abc123);", text, "abc123", start));
+        assertFalse(RegexGenerator.isRobust("", text, "abc123", start));
+    }
 }

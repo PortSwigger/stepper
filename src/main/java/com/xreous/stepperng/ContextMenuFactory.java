@@ -279,7 +279,8 @@ public class ContextMenuFactory implements ContextMenuItemsProvider {
             int end = range.endIndexExclusive();
             if (start >= 0 && end > start && end <= messageBytes.length) {
                 preSelection = new String(messageBytes, start, end - start, java.nio.charset.StandardCharsets.UTF_8);
-                preSelOffset = start;
+                // Burp reports byte offsets; the dialog works on the UTF-8 decoded text.
+                preSelOffset = com.xreous.stepperng.util.RegexGenerator.charOffset(messageBytes, start);
             }
         }
 
